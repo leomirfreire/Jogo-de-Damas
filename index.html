@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Damas Profissional</title>
+
+<style>
+
+:root{
+    --bg:#121212;
+    --light:#f0d9b5;
+    --dark:#b58863;
+    --red:#d63031;
+    --black:#2d3436;
+    --select:#00e676;
+}
+
+*{
+    box-sizing:border-box;
+    -webkit-tap-highlight-color:transparent;
+    touch-action:manipulation;
+}
+
+body{
+    margin:0;
+    min-height:100vh;
+    background:var(--bg);
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    font-family:Segoe UI,sans-serif;
+    color:white;
+}
+
+#ui{
+    text-align:center;
+    margin-bottom:10px;
+}
+
+#turn{
+    font-size:1.5rem;
+    font-weight:bold;
+}
+
+#message{
+    margin-top:8px;
+    color:#ffd54f;
+    font-weight:bold;
+    min-height:24px;
+}
+
+#scoreBoard{
+    margin-top:8px;
+    font-size:1rem;
+    font-weight:bold;
+}
+
+#boardContainer{
+    position:relative;
+}
+
+#board{
+    width:95vw;
+    height:95vw;
+    max-width:520px;
+    max-height:520px;
+    display:grid;
+    grid-template-columns:repeat(8,1fr);
+    border:8px solid #222;
+    box-shadow:0 0 30px rgba(0,0,0,.5);
+}
+
+#winnerScreen{
+    position:absolute;
+    inset:0;
+    background:rgba(0,0,0,.85);
+    display:none;
+    justify-content:center;
+    align-items:center;
+    flex-direction:column;
+    z-index:100;
+    text-align:center;
+    padding:20px;
+}
+
+#winnerText{
+    font-size:2rem;
+    font-weight:bold;
+    color:white;
+}
+
+.cell{
+    position:relative;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+}
+
+.light{
+    background:var(--light);
+}
+
+.dark{
+    background:var(--dark);
+}
+
+.piece{
+    width:84%;
+    height:84%;
+    border-radius:50%;
+    position:relative;
+    z-index:5;
+    transition:.15s;
+    cursor:pointer;
+    animation:spawn .18s ease;
+}
+
+.red{
+    background:radial-gradient(circle at 30% 30%, #ff8a80, var(--red));
+    border:2px solid #7f1d1d;
+}
+
+.black{
+    background:radial-gradient(circle at 30% 30%, #777, var(--black));
+    border:2px solid #000;
+}
+
+.king{
+    border:4px solid gold !important;
+    box-shadow:
+        0 0 10px gold,
+        inset 0 0 10px rgba(255,215,0,.7);
+}
+
+.king::after{
+    content:"👑";
+    position:absolute;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    font-size:1.5rem;
+}
+
+.selected{
+    outline:4px solid var(--select);
+    transform:scale(1.1);
+}
+
+.hint{
+    width:30%;
+    height:30%;
+    border-radius:50%;
+    background:rgba(0,255,120,.75);
+    position:absolute;
+}
+
+button{
+    margin-top:20px;
+    padding:14px 30px;
+    border:none;
+    border-radius:10px;
+    background:#0984e3;
+    color:white;
+    font-weight:bold;
+    font-size:1rem;
+    cursor:pointer;
+}
+
+button:active{
+    transform:scale(.97);
+}
+
+.moveAnim{
+    animation:movePiece .18s ease;
+}
+
+@keyframes movePiece{
+
+    0%{
+        transform:scale(.8);
+    }
+
+    50%{
+        transform:scale(1.12);
+    }
+
+    100%{
+        transform:scale(1);
+    }
+}
+
+@keyframes spawn{
+
+    from{
+        transform:scale(.4);
+        opacity:.4;
+    }
+
+    to{
+        transform:scale(1);
+        opacity:1;
+    }
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+
+    <div id="turn">
+        CLIQUE EM INICIAR
+    </div>
+
+    <div id="message"></div>
+
+    <div id="scoreBoard">
+        🔴 Vermelhas:
+        <span id="redCount">12</span>
+
+        &nbsp;&nbsp;|&nbsp;&nbsp;
+
+        ⚫ Pretas:
+        <span id="blackCount">12</span>
+    </div>
+
+</div>
+
+<div id="boardContainer">
+
+    <div id="board"></div>
+
+    <div id="winnerScreen">
+        <div id="winnerText"></div>
+    </div>
+
+</div>
+
+<button id="restart">
+    INICIAR O JOGO
+</button>
+
+<audio id="moveSound">
+    <source src="https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3">
+</audio>
+
+<audio id="captureSound">
+    <source src="https://assets.mixkit.co/active_storage/sfx/270/270-preview.mp3">
+</audio>
+
+<script>
+
+const boardEl = document.getElementById("board");
+const turnEl = document.getElementById("turn");
+const msgEl = document.getElementById("message");
+
+const redCountEl =
+    document.getElementById("redCount");
+
+const blackCountEl =
+    document.getElementById("blackCount");
+
+const moveSound =
+    document.getElementById("moveSound");
+
+const captureSound =
+    document.getElementById("captureSound");
+
+const winnerScreen =
+    document.getElementById("winnerScreen");
+
+const winnerText =
+    document.getElementById("winnerText");
+
+const restartBtn =
+    document.getElementById("restart");
+
+let board = [];
+let turn = "red";
+
+let selected = null;
+let forcedPiece = null;
+
+let gameStarted = false;
+let gameOver = false;
+
+function init(){
+
+    board = Array(8)
+    .fill()
+    .map(()=>Array(8).fill(null));
+
+    for(let r=0;r<8;r++){
+
+        for(let c=0;c<8;c++){
+
+            if((r+c)%2!==0){
+
+                if(r<3){
+
+                    board[r][c]={
+                        player:"black",
+                        king:false
+                    };
+                }
+
+                if(r>4){
+
+                    board[r][c]={
+                        player:"red",
+                        king:false
+                    };
+                }
+            }
+        }
+    }
+
+    turn="red";
+
+    selected=null;
+
+    forcedPiece=null;
+
+    gameStarted=true;
+
+    gameOver=false;
+
+    winnerScreen.style.display="none";
+
+    restartBtn.style.display="none";
+
+    updateCounters();
+
+    render();
+}
+
+function inside(r,c){
+    return r>=0 && r<8 && c>=0 && c<8;
+}
+
+function updateCounters(){
+
+    let reds = 0;
+    let blacks = 0;
+
+    for(let r=0;r<8;r++){
+
+        for(let c=0;c<8;c++){
+
+            const p = board[r][c];
+
+            if(p){
+
+                if(p.player==="red"){
+                    reds++;
+                }
+
+                if(p.player==="black"){
+                    blacks++;
+                }
+            }
+        }
+    }
+
+    redCountEl.innerText = reds;
+    blackCountEl.innerText = blacks;
+}
+
+function getMoves(r,c,onlyCaptures=false){
+
+    const piece = board[r][c];
+
+    if(!piece) return [];
+
+    const moves = [];
+
+    // DAMA
+    if(piece.king){
+
+        const dirs = [
+            [-1,-1],
+            [-1,1],
+            [1,-1],
+            [1,1]
+        ];
+
+        let captureMoves = [];
+
+        for(const [dr,dc] of dirs){
+
+            let nr = r + dr;
+            let nc = c + dc;
+
+            let enemy = null;
+
+            while(inside(nr,nc)){
+
+                const current = board[nr][nc];
+
+                if(!current){
+
+                    if(!enemy && !onlyCaptures){
+
+                        moves.push({
+                            r:nr,
+                            c:nc,
+                            capture:null
+                        });
+                    }
+
+                    if(enemy){
+
+                        captureMoves.push({
+                            r:nr,
+                            c:nc,
+                            capture:{
+                                r:enemy.r,
+                                c:enemy.c
+                            }
+                        });
+                    }
+                }
+
+                else{
+
+                    if(current.player===piece.player){
+                        break;
+                    }
+
+                    if(enemy){
+                        break;
+                    }
+
+                    enemy={
+                        r:nr,
+                        c:nc
+                    };
+                }
+
+                nr += dr;
+                nc += dc;
+            }
+        }
+
+        if(captureMoves.length){
+            return captureMoves;
+        }
+
+        return moves;
+    }
+
+    // PEÇA NORMAL
+
+    const captureDirs = [
+        [-1,-1],
+        [-1,1],
+        [1,-1],
+        [1,1]
+    ];
+
+    // CAPTURA
+    for(const [dr,dc] of captureDirs){
+
+        const mr = r + dr;
+        const mc = c + dc;
+
+        const jr = r + dr*2;
+        const jc = c + dc*2;
+
+        if(
+            inside(jr,jc) &&
+            board[mr][mc] &&
+            board[mr][mc].player !== piece.player &&
+            !board[jr][jc]
+        ){
+
+            moves.push({
+                r:jr,
+                c:jc,
+                capture:{
+                    r:mr,
+                    c:mc
+                }
+            });
+        }
+    }
+
+    if(moves.length || onlyCaptures){
+        return moves;
+    }
+
+    // MOVIMENTO NORMAL
+
+    const dirs = piece.player==="red"
+    ? [
+        [-1,-1],
+        [-1,1]
+    ]
+    : [
+        [1,-1],
+        [1,1]
+    ];
+
+    for(const [dr,dc] of dirs){
+
+        const nr = r + dr;
+        const nc = c + dc;
+
+        if(
+            inside(nr,nc) &&
+            !board[nr][nc]
+        ){
+
+            moves.push({
+                r:nr,
+                c:nc,
+                capture:null
+            });
+        }
+    }
+
+    return moves;
+}
+
+function playerMustCapture(){
+
+    const list=[];
+
+    for(let r=0;r<8;r++){
+
+        for(let c=0;c<8;c++){
+
+            const piece = board[r][c];
+
+            if(piece && piece.player===turn){
+
+                const captures =
+                    getMoves(r,c,true);
+
+                if(captures.length){
+
+                    list.push({
+                        r,
+                        c,
+                        moves:captures
+                    });
+                }
+            }
+        }
+    }
+
+    return list;
+}
+
+function checkWinner(){
+
+    let reds = 0;
+    let blacks = 0;
+
+    for(let r=0;r<8;r++){
+
+        for(let c=0;c<8;c++){
+
+            const p = board[r][c];
+
+            if(p){
+
+                if(p.player==="red"){
+                    reds++;
+                }
+
+                if(p.player==="black"){
+                    blacks++;
+                }
+            }
+        }
+    }
+
+    updateCounters();
+
+    if(reds===0){
+
+        gameOver=true;
+
+        winnerText.innerText =
+            "🏆 Ganhador foi as Pretas";
+
+        winnerScreen.style.display="flex";
+
+        restartBtn.innerText =
+            "JOGAR NOVAMENTE";
+
+        restartBtn.style.display="block";
+
+        return true;
+    }
+
+    if(blacks===0){
+
+        gameOver=true;
+
+        winnerText.innerText =
+            "🏆 Ganhador foi as Vermelhas";
+
+        winnerScreen.style.display="flex";
+
+        restartBtn.innerText =
+            "JOGAR NOVAMENTE";
+
+        restartBtn.style.display="block";
+
+        return true;
+    }
+
+    return false;
+}
+
+function handleClick(r,c){
+
+    if(gameOver) return;
+
+    const piece = board[r][c];
+
+    const mandatory = playerMustCapture();
+
+    // SELECIONAR PEÇA
+
+    if(piece && piece.player===turn){
+
+        if(
+            forcedPiece &&
+            (
+                forcedPiece.r !== r ||
+                forcedPiece.c !== c
+            )
+        ){
+            return;
+        }
+
+        if(mandatory.length){
+
+            const found =
+                mandatory.find(
+                    x=>x.r===r && x.c===c
+                );
+
+            if(!found) return;
+
+            selected={
+                r,
+                c,
+                moves:found.moves
+            };
+        }
+
+        else{
+
+            selected={
+                r,
+                c,
+                moves:getMoves(r,c)
+            };
+        }
+
+        render();
+
+        return;
+    }
+
+    // EXECUTA MOVIMENTO
+
+    if(selected){
+
+        const move =
+            selected.moves.find(
+                m=>m.r===r && m.c===c
+            );
+
+        if(!move){
+
+            if(!forcedPiece){
+
+                selected=null;
+                render();
+            }
+
+            return;
+        }
+
+        const movingPiece =
+            board[selected.r][selected.c];
+
+        board[r][c]=movingPiece;
+
+        board[selected.r][selected.c]=null;
+
+        moveSound.currentTime = 0;
+        moveSound.play();
+
+        // REMOVE CAPTURA
+
+        if(move.capture){
+
+            board[
+                move.capture.r
+            ][
+                move.capture.c
+            ] = null;
+
+            captureSound.currentTime = 0;
+            captureSound.play();
+
+            updateCounters();
+        }
+
+        checkWinner();
+
+        if(gameOver){
+            render();
+            return;
+        }
+
+        // COROAÇÃO
+
+        if(
+            movingPiece.player==="red" &&
+            r===0
+        ){
+            movingPiece.king=true;
+        }
+
+        if(
+            movingPiece.player==="black" &&
+            r===7
+        ){
+            movingPiece.king=true;
+        }
+
+        // MULTI CAPTURA
+
+        if(move.capture){
+
+            const extra =
+                getMoves(r,c,true);
+
+            if(extra.length){
+
+                forcedPiece = {r,c};
+
+                selected = {
+                    r,
+                    c,
+                    moves:extra
+                };
+
+                render();
+
+                return;
+            }
+        }
+
+        turn =
+            turn==="red"
+            ? "black"
+            : "red";
+
+        selected=null;
+        forcedPiece=null;
+
+        render();
+    }
+}
+
+function render(){
+
+    boardEl.innerHTML="";
+
+    // TABULEIRO VAZIO
+
+    if(!gameStarted){
+
+        for(let r=0;r<8;r++){
+
+            for(let c=0;c<8;c++){
+
+                const cell =
+                    document.createElement("div");
+
+                cell.className =
+                    "cell " +
+                    (
+                        (r+c)%2===0
+                        ? "light"
+                        : "dark"
+                    );
+
+                boardEl.appendChild(cell);
+            }
+        }
+
+        return;
+    }
+
+    const mandatory =
+        playerMustCapture();
+
+    turnEl.innerText =
+        turn==="red"
+        ? "VEZ DAS VERMELHAS"
+        : "VEZ DAS PRETAS";
+
+    turnEl.style.color =
+        turn==="red"
+        ? "#ff7675"
+        : "#ffffff";
+
+    if(forcedPiece){
+
+        msgEl.innerText =
+            "⚠️ CONTINUE CAPTURANDO!";
+    }
+
+    else if(mandatory.length){
+
+        msgEl.innerText =
+            "⚠️ CAPTURA OBRIGATÓRIA!";
+    }
+
+    else{
+        msgEl.innerText="";
+    }
+
+    for(let r=0;r<8;r++){
+
+        for(let c=0;c<8;c++){
+
+            const cell =
+                document.createElement("div");
+
+            cell.className =
+                "cell " +
+                (
+                    (r+c)%2===0
+                    ? "light"
+                    : "dark"
+                );
+
+            cell.onclick =
+                ()=>handleClick(r,c);
+
+            const piece = board[r][c];
+
+            if(piece){
+
+                const p =
+                    document.createElement("div");
+
+                p.className =
+                    `piece ${piece.player}`;
+
+                p.classList.add("moveAnim");
+
+                if(piece.king){
+                    p.classList.add("king");
+                }
+
+                if(
+                    selected &&
+                    selected.r===r &&
+                    selected.c===c
+                ){
+                    p.classList.add("selected");
+                }
+
+                cell.appendChild(p);
+            }
+
+            if(
+                selected &&
+                selected.moves.some(
+                    m=>m.r===r && m.c===c
+                )
+            ){
+
+                const hint =
+                    document.createElement("div");
+
+                hint.className="hint";
+
+                cell.appendChild(hint);
+            }
+
+            boardEl.appendChild(cell);
+        }
+    }
+}
+
+restartBtn.onclick = ()=>{
+
+    init();
+};
+
+render();
+
+</script>
+
+</body>
+</html>
